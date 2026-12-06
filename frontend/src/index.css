@@ -1,1 +1,36 @@
 @import "tailwindcss";
+
+/* O tema escuro é controlado pela classe "dark" no <html> */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+.dark :focus-visible {
+  outline-color: #93c5fd;
+}
+
+::selection {
+  background: #bfdbfe;
+  color: #0f172a;
+}
+.dark ::selection {
+  background: #1d4ed8;
+  color: #f8fafc;
+}
+
+button:not(:disabled),
+select {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
