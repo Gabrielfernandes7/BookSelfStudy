@@ -103,7 +103,16 @@ python ingest_expert.py <notebook_id> [modelo]
     ```bash
     pip install -r requirements.txt
     ```
-4.  Inicie o servidor:
+4.  (Recomendado) Use o embedding multilíngue do Ollama. Sem isso, perguntas em português sobre PDFs em
+    inglês costumam ser recusadas com "Não encontrei nas referências...". Instale o modelo e crie
+    `backend/.env` (arquivo local, ignorado pelo Git):
+    ```bash
+    ollama pull embeddinggemma-2:270m
+    cp .env.example .env   # e deixe ativas as linhas EMBEDDING_PROVIDER e EMBEDDING_MODEL
+    ```
+    Se já havia notebooks indexados, rode `python reindexar.py` (veja
+    [docs/relevancia-e-embeddings.md](docs/relevancia-e-embeddings.md)).
+5.  Inicie o servidor:
     ```bash
     python -m uvicorn app.main:app --reload
     ```
@@ -124,6 +133,13 @@ python ingest_expert.py <notebook_id> [modelo]
     npm run dev
     ```
     Acesse `http://localhost:5173` no seu navegador.
+
+---
+
+## 📖 Documentação técnica
+
+*   [Relevância das fontes e modelo de embedding](docs/relevancia-e-embeddings.md): por que o app pode
+    responder "Não encontrei..." e como diagnosticar, calibrar e corrigir.
 
 ---
 

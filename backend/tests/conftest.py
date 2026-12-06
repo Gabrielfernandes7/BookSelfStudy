@@ -2,6 +2,12 @@ import os
 import sys
 
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# Os testes não podem depender do backend/.env de quem os roda (load_dotenv() não sobrescreve variáveis
+# que já existem). Fixamos aqui o padrão que as distâncias simuladas dos testes assumem (MiniLM).
+os.environ["EMBEDDING_PROVIDER"] = "default"
+for _nome in ("EMBEDDING_MODEL", "RELEVANCE_MAX_DISTANCE", "RELEVANCE_MARGIN"):
+    os.environ.pop(_nome, None)
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 

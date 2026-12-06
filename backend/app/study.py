@@ -40,6 +40,16 @@ MODOS: Dict[str, Dict] = {
             "Frente: pergunta ou termo\nVerso: resposta curta [NOME DO ARQUIVO, pág. X]"
         ),
     },
+    "quiz": {
+        "rotulo": "Gerar quiz",
+        "tarefa": (
+            "Crie 5 questões de múltipla escolha com 4 alternativas (A a D), com exatamente uma correta. "
+            "Use exatamente este formato:\n"
+            "Questão 1: enunciado\nA) ...\nB) ...\nC) ...\nD) ...\n"
+            "Gabarito: X [NOME DO ARQUIVO, pág. N]\nExplicação: uma frase.\n\n"
+            "Depois siga com a Questão 2, e assim por diante."
+        ),
+    },
     "plano": {
         "rotulo": "Montar plano de estudo",
         "tarefa": "Monte um plano de estudo em etapas numeradas. Em cada etapa diga o que estudar e por quê, citando as fontes.",
@@ -142,3 +152,49 @@ def parse_flashcards(texto: str) -> List[Dict[str, str]]:
             atual[campo] = f"{atual[campo]}\n{linha.strip()}".strip()
     fechar()
     return cartoes
+
+
+_QUESTAO = re.compile(r"^[\s>*_#\-]*quest[ãa]o\s*\d*\s*[*_]*\s*[:.)\-]?\s*[*_]*\s*(.*)$", re.IGNORECASE)
+_ALTERNATIVA = re.compile(r"^[\s>*_#\-]*\(?([A-Da-d])\s*[*_]*\s*[).:\-]\s*[*_]*\s*(.+)$")
+_GABARITO = re.compile(r"^[\s>*_#\-]*gabarito\s*[*_]*\s*:\s*[*_]*\s*\(?([A-Da-d])\b(.*)$", re.IGNORECASE)
+_EXPLICACAO = re.compile(r"^[\s>*_#\-]*explica[çc][ãa]o\s*[*_]*\s*:\s*[*_]*\s*(.*)$", re.IGNORECASE)
+
+
+def parse_quiz(texto: str) -> List[Dict]:
+    """Extrai questões {enunciado, alternativas, gabarito, explicacao}; descarta as incompletas."""
+    questoes: List[Dict] = []
+    atual: Optional[Dict] = None
+    campo = "enunciado"
+
+    def fechar():
+        if (atual and atual["enunciado"] and len(atual["alternativas"]) >= 2
+                and atual["gabarito"] in atual["alternativas"]):
+            questoes.append(atual)
+
+    for linha in (texto or "").splitlines():
+        if not linha.strip():
+            continue
+        if m := _QUESTAO.match(linha):
+            fechar()
+            atual = {"enunciado": m.group(1).strip().strip("*_").strip(), "alternativas": {},
+                     "gabarito": "", "explicacao": ""}
+            campo = "enunciado"
+        elif atual is None:
+            continue
+        elif m := _GABARITO.match(linha):
+            atual["gabarito"] = m.group(1).upper()
+            campo = "gabarito"
+        elif m := _EXPLICACAO.match(linha):
+            atual["explicacao"] = m.group(1).strip().strip("*_").strip()
+            campo = "explicacao"
+        elif (m := _ALTERNATIVA.match(linha)) and campo in ("enunciado", "alternativas"):
+            letra = m.group(1).upper()
+            atual["alternativas"][letra] = m.group(2).strip().strip("*_").strip()
+            campo = "alternativas"
+        elif campo in ("enunciado", "explicacao"):
+            atual[campo] = f"{atual[campo]} {linha.strip()}".strip()
+        elif campo == "alternativas":
+            letra = list(atual["alternativas"])[-1]
+            atual["alternativas"][letra] += " " + linha.strip()
+    fechar()
+    return questoes

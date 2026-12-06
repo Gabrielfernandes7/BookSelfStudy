@@ -17,7 +17,7 @@ def test_cria_arquivo_vazio(mm):
 def test_create_notebook(mm):
     nb = mm.create_notebook("Cálculo")
     assert nb["name"] == "Cálculo"
-    assert nb["history"] == [] and nb["files_status"] == {}
+    assert nb["conversas"] == [] and "history" not in nb and nb["files_status"] == {}
     assert mm.get_notebook(nb["id"])["name"] == "Cálculo"
 
 
@@ -25,7 +25,7 @@ def test_historico_limitado_a_30(mm):
     nb = mm.create_notebook("x")
     for i in range(35):
         mm.add_history_message(nb["id"], "user", f"msg {i}")
-    hist = mm.get_notebook(nb["id"])["history"]
+    hist = mm.get_notebook(nb["id"])["conversas"][0]["mensagens"]
     assert len(hist) == 30
     assert hist[0]["content"] == "msg 5"
     assert hist[-1]["content"] == "msg 34"
@@ -34,7 +34,7 @@ def test_historico_limitado_a_30(mm):
 def test_historico_guarda_fontes_e_modelo(mm):
     nb = mm.create_notebook("x")
     mm.add_history_message(nb["id"], "assistant", "oi", sources=["a.pdf (p. 1)"], model="m")
-    msg = mm.get_notebook(nb["id"])["history"][0]
+    msg = mm.get_notebook(nb["id"])["conversas"][0]["mensagens"][0]
     assert msg["sources"] == ["a.pdf (p. 1)"] and msg["model"] == "m"
 
 
@@ -42,7 +42,7 @@ def test_clear_history(mm):
     nb = mm.create_notebook("x")
     mm.add_history_message(nb["id"], "user", "a")
     mm.clear_history(nb["id"])
-    assert mm.get_notebook(nb["id"])["history"] == []
+    assert mm.get_notebook(nb["id"])["conversas"][0]["mensagens"] == []
 
 
 def test_delete_notebook(mm):

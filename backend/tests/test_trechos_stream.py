@@ -15,6 +15,10 @@ import app.metadata as metadata  # noqa: E402
 NB = "44444444-4444-4444-8444-444444444444"
 
 
+def hist_conv_id():
+    return metadata.metadata_manager.get_notebook(NB)["conversas"][0]["id"]
+
+
 class FakeCol:
     """Coleção falsa que guarda os kwargs recebidos por query()."""
 
@@ -66,7 +70,7 @@ def test_query_devolve_trechos_so_dos_relevantes(client, monkeypatch):
         {"id": "rede.pdf_0_abc", "arquivo": "rede.pdf", "pagina": 90, "texto": "trecho 0"},
         {"id": "rede.pdf_1_abc", "arquivo": "rede.pdf", "pagina": 91, "texto": "trecho 1"},
     ]
-    hist = metadata.metadata_manager.get_notebook(NB)["history"]
+    hist = metadata.metadata_manager.get_notebook(NB)["conversas"][0]["mensagens"]
     assert hist[-1]["trechos"] == d["trechos"] and hist[-1]["encontrado"] is True
 
 
@@ -173,9 +177,9 @@ def test_stream_ordem_dos_eventos(client, monkeypatch):
     assert ev[1]["encontrado"] is True and ev[1]["fontes"] == ["rede.pdf (pág. 90)"]
     assert ev[1]["trechos"][0]["texto"] == "trecho 0"
     assert "".join(e["texto"] for e in ev if e["tipo"] == "token") == "Olá mundo [rede.pdf, pág. 90]"
-    assert ev[-1] == {"tipo": "fim", "encontrado": True}
+    assert ev[-1] == {"tipo": "fim", "encontrado": True, "conversa_id": hist_conv_id()}
     assert col.query_kwargs == {"where": {"source": {"$in": ["rede.pdf"]}}}
-    hist = metadata.metadata_manager.get_notebook(NB)["history"]
+    hist = metadata.metadata_manager.get_notebook(NB)["conversas"][0]["mensagens"]
     assert hist[-1]["content"] == "Olá mundo [rede.pdf, pág. 90]" and "interrompido" not in hist[-1]
 
 
@@ -186,7 +190,7 @@ def test_stream_nao_encontrado_nao_chama_llm(client, monkeypatch):
         ev = _eventos(r)
     assert [e["tipo"] for e in ev] == ["status", "fontes", "fim"]
     assert ev[1]["encontrado"] is False and ev[1]["texto"] == NOT_FOUND_MESSAGE and ev[1]["trechos"] == []
-    assert ev[-1] == {"tipo": "fim", "encontrado": False}
+    assert ev[-1] == {"tipo": "fim", "encontrado": False, "conversa_id": hist_conv_id()}
 
 
 def test_stream_erro_do_ollama(client, monkeypatch):

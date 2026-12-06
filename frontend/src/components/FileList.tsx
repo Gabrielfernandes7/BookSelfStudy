@@ -1,64 +1,58 @@
-import { FileText, Loader2, Trash2 } from 'lucide-react';
+import { Loader2, Trash2 } from 'lucide-react';
 import type { FileInfo } from '../types';
-import { formatSize, plural } from '../lib/parse';
+import IconButton from './ui/IconButton';
+import { plural } from '../lib/parse';
 
+/** Só mostra status quando há algo a fazer ou esperar; "pronto" é o normal e não precisa de rótulo. */
 function StatusLabel({ status }: { status: FileInfo['status'] }) {
+  if (status === 'ready') return null;
   if (status === 'processing')
-    return <span className="flex items-center gap-1.5 text-blue-700 dark:text-blue-300"><Loader2 size={12} className="animate-spin" aria-hidden="true" /> Processando</span>;
-  if (status === 'ready')
-    return <span className="flex items-center gap-1.5 text-green-800 dark:text-green-400"><span className="w-1.5 h-1.5 rounded-full bg-green-600 dark:bg-green-400" aria-hidden="true" /> Pronto</span>;
+    return <span className="flex items-center gap-1.5 text-blue-800 dark:text-blue-300"><Loader2 size={12} className="animate-spin" aria-hidden="true" /> Preparando...</span>;
   if (status === 'error')
-    return <span className="flex items-center gap-1.5 text-red-700 dark:text-red-400"><span className="w-1.5 h-1.5 rounded-full bg-red-600 dark:bg-red-400" aria-hidden="true" /> Erro na indexação</span>;
-  return <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400"><span className="w-1.5 h-1.5 rounded-full bg-slate-500" aria-hidden="true" /> Aguardando</span>;
+    return <span className="text-red-800 dark:text-red-300">Não foi possível ler. Remova e envie de novo.</span>;
+  return <span className="text-slate-700 dark:text-slate-300">Na fila...</span>;
 }
 
 interface Props {
   files: FileInfo[];
-  hasNotebook: boolean;
   onDelete: (name: string) => void;
-  /** Arquivos desmarcados em "Usar nesta conversa" */
+  /** Arquivos que o usuário desmarcou (não entram nas respostas) */
   desmarcados: string[];
   onToggle: (name: string) => void;
 }
 
-export default function FileList({ files, hasNotebook, onDelete, desmarcados, onToggle }: Props) {
+export default function FileList({ files, onDelete, desmarcados, onToggle }: Props) {
+  if (files.length === 0) return null;
   return (
-    <ul className="divide-y divide-slate-300 dark:divide-slate-700">
-      {files.map(file => (
-        <li key={file.nome} className="group py-3 first:pt-0">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 overflow-hidden">
-              <FileText className="text-blue-700 dark:text-blue-300 flex-shrink-0" size={16} aria-hidden="true" />
-              <span className="text-sm font-semibold truncate" title={file.nome}>{file.nome}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => onDelete(file.nome)}
-              aria-label={`Excluir ${file.nome}`}
-              title="Excluir arquivo"
-              className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded text-red-700 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950 opacity-60 group-hover:opacity-100 focus-visible:opacity-100"
-            >
-              <Trash2 size={14} />
-            </button>
-          </div>
-          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 tabular-nums">
-            {plural(file.paginas, 'página', 'páginas')} · {plural(file.trechos, 'trecho', 'trechos')} · {formatSize(file.tamanho_bytes)}
-          </p>
-          <div className="mt-1 text-xs font-semibold"><StatusLabel status={file.status} /></div>
-          <label className="mt-1 flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium">
-            <input
-              type="checkbox"
-              checked={!desmarcados.includes(file.nome)}
-              onChange={() => onToggle(file.nome)}
-              className="h-[18px] w-[18px] accent-blue-700"
-            />
-            Usar nesta conversa
-          </label>
-        </li>
-      ))}
-      {hasNotebook && files.length === 0 && (
-        <li className="text-center py-8 text-sm text-slate-600 dark:text-slate-400">Nenhum arquivo adicionado ainda.</li>
-      )}
+    <ul className="space-y-1">
+      {files.map(file => {
+        const marcado = !desmarcados.includes(file.nome);
+        return (
+          <li key={file.nome} className="group flex items-start gap-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700/40">
+            {/* A caixa e o nome formam um só alvo: clicar no nome marca/desmarca a fonte */}
+            <label className="flex min-h-10 min-w-0 flex-1 cursor-pointer items-start gap-2.5 px-2 py-2">
+              <input
+                type="checkbox"
+                checked={marcado}
+                onChange={() => onToggle(file.nome)}
+                aria-describedby={`meta-${file.nome}`}
+                className="mt-0.5 h-[18px] w-[18px] flex-shrink-0 accent-blue-700"
+              />
+              <span className="min-w-0">
+                <span className={`block truncate text-sm font-semibold ${marcado ? '' : 'text-slate-700 dark:text-slate-300'}`} title={file.nome}>{file.nome}</span>
+                <span id={`meta-${file.nome}`} className="block text-xs text-slate-700 tabular-nums dark:text-slate-300">
+                  {file.paginas > 0 ? plural(file.paginas, 'página', 'páginas') : ''}
+                  {!marcado && <span>{file.paginas > 0 ? ' · ' : ''}fora das respostas</span>}
+                </span>
+                <span className="block text-xs font-semibold"><StatusLabel status={file.status} /></span>
+              </span>
+            </label>
+            <IconButton variante="danger" onClick={() => onDelete(file.nome)} aria-label={`Remover ${file.nome}`} title="Remover arquivo" className="revela-no-hover border-0">
+              <Trash2 size={16} aria-hidden="true" />
+            </IconButton>
+          </li>
+        );
+      })}
     </ul>
   );
 }

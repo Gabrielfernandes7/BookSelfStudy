@@ -1,52 +1,70 @@
-import { BookText, CircleHelp, Layers, ListChecks, Lightbulb, Loader2, Map } from 'lucide-react';
+import { useId, useState } from 'react';
+import { BookText, ChevronDown, CircleHelp, Layers, ListChecks, Lightbulb, ListTodo, Map } from 'lucide-react';
 import type { StudyMode } from '../types';
+import Button from './ui/Button';
 
-const MODES: { mode: StudyMode; label: string; hint: string; Icon: typeof Map }[] = [
+interface Modo {
+  mode: StudyMode;
+  label: string;
+  hint: string;
+  Icon: typeof Map;
+}
+
+// Os três mais usados para estudar ficam à vista; o resto entra em "Mais tipos" (lei de Hick: menos opções, decisão mais rápida).
+const PRINCIPAIS: Modo[] = [
   { mode: 'resumo', label: 'Resumo', hint: 'Resumo por tópicos', Icon: BookText },
+  { mode: 'flashcards', label: 'Flashcards', hint: 'Cartões de frente e verso para revisar', Icon: Layers },
+  { mode: 'quiz', label: 'Quiz', hint: 'Questões de múltipla escolha com gabarito', Icon: ListTodo },
+];
+const OUTROS: Modo[] = [
   { mode: 'perguntas', label: 'Perguntas', hint: 'Perguntas de revisão com resposta oculta', Icon: CircleHelp },
-  { mode: 'flashcards', label: 'Flashcards', hint: 'Cartões de frente e verso', Icon: Layers },
   { mode: 'conceitos', label: 'Conceitos', hint: 'Glossário dos termos-chave', Icon: ListChecks },
-  { mode: 'plano', label: 'Plano', hint: 'Plano de estudo em etapas', Icon: Map },
-  { mode: 'explicar', label: 'Explicar', hint: 'Explica o tema digitado no campo de pergunta', Icon: Lightbulb },
+  { mode: 'plano', label: 'Plano de estudo', hint: 'Plano de estudo em etapas', Icon: Map },
+  { mode: 'explicar', label: 'Explicar um tema', hint: 'Digite o tema no campo de pergunta e clique aqui', Icon: Lightbulb },
 ];
 
 interface Props {
   disabled: boolean;
   loadingMode: StudyMode | null;
   onRun: (mode: StudyMode) => void;
-  /** "strip": faixa compacta acima do campo; "list": lista com descrição, para a tela vazia */
-  variant?: 'strip' | 'list';
   disabledReason?: string;
 }
 
-export default function StudyModes({ disabled, loadingMode, onRun, variant = 'strip', disabledReason }: Props) {
-  const list = variant === 'list';
+export default function StudyModes({ disabled, loadingMode, onRun, disabledReason }: Props) {
+  // Se o modo em andamento é um dos "outros", a lista abre sozinha para o usuário ver o carregamento
+  const [maisAberto, setMaisAberto] = useState(false);
+  const idMais = useId();
+  const mostrarOutros = maisAberto || OUTROS.some(m => m.mode === loadingMode);
+
+  const botao = ({ mode, label, hint, Icon }: Modo) => (
+    <Button
+      key={mode}
+      variante="secondary"
+      title={disabled ? (disabledReason ?? 'Adicione um arquivo para criar material') : hint}
+      disabled={disabled || loadingMode !== null}
+      onClick={() => onRun(mode)}
+      loading={loadingMode === mode}
+      icone={<Icon size={16} className="flex-shrink-0" aria-hidden="true" />}
+      className="w-full justify-start px-3 text-left"
+    >
+      <span className="truncate">{label}</span>
+    </Button>
+  );
+
   return (
-    <div role="group" aria-label="Modos de estudo" className={list ? 'grid gap-2 sm:grid-cols-2' : 'flex flex-wrap gap-2 mb-3'}>
-      {MODES.map(({ mode, label, hint, Icon }) => {
-        const isLoading = loadingMode === mode;
-        return (
-          <button
-            key={mode}
-            type="button"
-            title={disabled ? (disabledReason ?? 'Adicione e indexe um arquivo para estudar') : hint}
-            disabled={disabled || loadingMode !== null}
-            onClick={() => onRun(mode)}
-            className={`flex min-h-9 items-center gap-2 px-3 py-2 rounded-lg border text-sm font-semibold transition-colors ${list ? 'text-left' : ''}
-              border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100
-              hover:bg-blue-50 hover:border-blue-600 dark:hover:bg-slate-700 dark:hover:border-blue-400
-              disabled:opacity-50 disabled:hover:bg-white dark:disabled:hover:bg-slate-800 disabled:hover:border-slate-300 dark:disabled:hover:border-slate-600`}
-          >
-            {isLoading ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Icon size={16} aria-hidden="true" />}
-            {list ? (
-              <span className="min-w-0">
-                <span className="block">{label}</span>
-                <span className="block text-xs font-normal text-slate-700 dark:text-slate-300">{hint}</span>
-              </span>
-            ) : label}
-          </button>
-        );
-      })}
+    <div role="group" aria-label="Tipos de material" className="space-y-2">
+      {PRINCIPAIS.map(botao)}
+      <button
+        type="button"
+        aria-expanded={mostrarOutros}
+        aria-controls={idMais}
+        onClick={() => setMaisAberto(a => !a)}
+        className="flex h-10 w-full items-center justify-between rounded-lg px-3 text-sm font-semibold text-slate-800 hover:bg-slate-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:text-slate-200 dark:hover:bg-slate-700/60 dark:focus-visible:ring-blue-400"
+      >
+        Mais tipos
+        <ChevronDown size={16} aria-hidden="true" className={`transition-transform ${mostrarOutros ? 'rotate-180' : ''}`} />
+      </button>
+      {mostrarOutros && <div id={idMais} className="space-y-2">{OUTROS.map(botao)}</div>}
     </div>
   );
 }

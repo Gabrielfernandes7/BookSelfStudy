@@ -102,7 +102,7 @@ def test_overview(client):
     assert r.status_code == 200
     d = r.json()
     assert d["notebook"]["name"] == "Teste"
-    assert d["totais"] == {"arquivos": 3, "arquivos_prontos": 1, "trechos_indexados": 3, "paginas": 8, "perguntas_feitas": 1}
+    assert d["totais"] == {"arquivos": 3, "arquivos_prontos": 1, "trechos_indexados": 3, "paginas": 8, "perguntas_feitas": 1, "conversas": 1}
     livro = next(a for a in d["arquivos"] if a["nome"] == "livro.pdf")
     assert livro["paginas"] == 7 and livro["trechos"] == 2 and livro["tamanho_bytes"] == 2048
     assert next(a for a in d["arquivos"] if a["nome"] == "notas.md")["paginas"] == 1
@@ -135,7 +135,7 @@ def test_study_flashcards(client, monkeypatch):
     d = r.json()
     assert d["cartoes"] == [{"frente": "A?", "verso": "B [livro.pdf, pág. 1]"}]
     assert chamadas[0]["options"] == {"temperature": 0.2, "num_ctx": 4096, "num_predict": 1536}
-    hist = metadata.metadata_manager.get_notebook(NB)["history"]
+    hist = metadata.metadata_manager.get_notebook(NB)["conversas"][0]["mensagens"]
     assert hist[-2]["content"] == "Gerar flashcards" and hist[-1]["role"] == "assistant"
 
 

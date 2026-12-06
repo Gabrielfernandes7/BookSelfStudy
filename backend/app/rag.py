@@ -25,10 +25,19 @@ SPLIT_SEPARATORS = ["\n\n", "\n", ". ", " ", ""]
 NOT_FOUND_MESSAGE = "Não encontrei nas referências deste notebook informações sobre isso."
 
 # Limiar padrão de distância (menor = mais parecido) por provedor de embedding.
-# As escalas são diferentes: medido com texto sintético em português, o MiniLM (padrão do Chroma)
-# dá ~0.6-0.95 para perguntas do tema e >=1.08 fora dele; o embeddinggemma dá ~0.09-0.31 dentro e >=0.33 fora.
-# Calibre com os seus PDFs e ajuste via RELEVANCE_MAX_DISTANCE.
-DEFAULT_MAX_DISTANCE = {"default": 1.0, "ollama": 0.32}
+# Medido com perguntas em português contra um PDF de 162 páginas (+ um PDF em inglês):
+# - MiniLM (padrão do Chroma, inglês): melhor trecho 0.55-0.96 para perguntas do tema, 1.01-1.07 para
+#   perguntas em português sobre o PDF em inglês e 0.94-1.31 fora do tema. A escala NÃO separa bem
+#   (sobreposição), então o teto é folgado (1.10) para não recusar perguntas válidas; quem barra o
+#   que sobrar é o próprio LLM (ver admite_nao_achou).
+# - embeddinggemma (ollama): multilíngue; a coleção usa distância de COSSENO (não L2: a escala é outra).
+#   Melhor trecho de 10 perguntas do tema em português sobre um PDF em inglês: 0.20-0.30; de 8 perguntas
+#   fora do tema: 0.33-0.42. Folga de só ~0.03, por isso o teto é 0.315. Veja docs/relevancia-e-embeddings.md.
+# O teto vale para o MELHOR trecho: se ele passa, a pergunta é respondível. Os demais trechos são
+# mantidos só se estiverem até DEFAULT_MARGIN do melhor, para não poluir o contexto com a cauda.
+# Calibre com os seus PDFs via RELEVANCE_MAX_DISTANCE e RELEVANCE_MARGIN.
+DEFAULT_MAX_DISTANCE = {"default": 1.10, "ollama": 0.315}
+DEFAULT_MARGIN = {"default": 0.25, "ollama": 0.08}
 
 # Modelos que não servem para responder em texto sobre os documentos
 _UNSUITABLE_MODEL_HINTS = ("code", "coder", "starcoder", "embed", "bge-", "nomic")
@@ -46,18 +55,39 @@ def relevance_max_distance() -> float:
     return DEFAULT_MAX_DISTANCE.get(provider, DEFAULT_MAX_DISTANCE["default"])
 
 
+def relevance_margin() -> float:
+    """Distância máxima, acima do melhor trecho, para um trecho ainda entrar (RELEVANCE_MARGIN)."""
+    raw = os.getenv("RELEVANCE_MARGIN")
+    if raw:
+        try:
+            return float(raw)
+        except ValueError:
+            logger.warning(f"RELEVANCE_MARGIN inválido: {raw!r}; usando o padrão.")
+    provider = os.getenv("EMBEDDING_PROVIDER", "default").lower()
+    return DEFAULT_MARGIN.get(provider, DEFAULT_MARGIN["default"])
+
+
 def filter_relevant(docs: List[str], metas: List[Dict], distances: Optional[List[float]],
-                    max_distance: Optional[float] = None, ids: Optional[List[str]] = None) -> List[Dict]:
-    """Mantém só os trechos com distância <= limiar. Sem distâncias (não deveria ocorrer), nada é filtrado."""
+                    max_distance: Optional[float] = None, ids: Optional[List[str]] = None,
+                    margin: Optional[float] = None) -> List[Dict]:
+    """Regra: o melhor trecho precisa ter distância <= limiar (senão nada passa); os demais entram se
+    distância <= limiar e, quando `margin` é dado, <= melhor + margem. Sem distâncias, nada é filtrado."""
     limite = relevance_max_distance() if max_distance is None else max_distance
     if distances is None:
         distances = [0.0] * len(docs)
     if ids is None:
         ids = [f"{m['source']}#{i}" for i, m in enumerate(metas)]
+    validas = [d for d in distances if d is not None]
+    if not validas:
+        return []
+    melhor = min(validas)
+    if melhor > limite:
+        return []
+    corte = limite if margin is None else min(limite, melhor + max(margin, 0.0))
     return [
         {"id": i, "text": d, "source": m["source"], "page": m.get("page", 1), "distance": dist}
         for i, d, m, dist in zip(ids, docs, metas, distances)
-        if dist is not None and dist <= limite
+        if dist is not None and dist <= corte
     ]
 
 
@@ -335,7 +365,7 @@ class RAGManager:
         except Exception as e:
             logger.error(f"Error searching chunks: {e}")
             return []
-        return filter_relevant(docs, metas, distances, ids=ids)
+        return filter_relevant(docs, metas, distances, ids=ids, margin=relevance_margin())
 
     def retrieve(self, notebook_id: str, question: str, n_results: int = 5,
                  arquivos: Optional[List[str]] = None) -> Dict:
@@ -352,7 +382,7 @@ class RAGManager:
 
         relevantes = filter_relevant(
             results['documents'][0], results['metadatas'][0], (results.get('distances') or [None])[0],
-            ids=(results.get('ids') or [None])[0],
+            ids=(results.get('ids') or [None])[0], margin=relevance_margin(),
         )
         # Nada passou do limiar: não chama o LLM nem mostra fontes
         return {"chunks": relevantes, "mensagem": None if relevantes else NOT_FOUND_MESSAGE}

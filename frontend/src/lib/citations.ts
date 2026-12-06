@@ -31,6 +31,28 @@ export function corrigirArquivo(nomeEscrito: string, pagina: number, pares: ParF
   return nome;
 }
 
+export const chaveCitacao = (arquivo: string, pagina: number) => `${arquivo}|${pagina}`;
+
+export interface CitacaoNumerada extends ParFonte {
+  numero: number;
+}
+
+/**
+ * Numera as citações pela ordem em que aparecem no texto (estilo Perplexity: 1, 2, 3...).
+ * A mesma página citada duas vezes recebe o mesmo número. O chip no texto e o rodapé
+ * "Fontes (n)" usam esta lista, então os números sempre batem.
+ */
+export function numerarCitacoes(texto: string, pares: ParFonte[]): CitacaoNumerada[] {
+  const vistas = new Map<string, CitacaoNumerada>();
+  for (const m of texto.matchAll(new RegExp(CITACAO.source, 'gi'))) {
+    const pagina = Number(m[2]);
+    const arquivo = corrigirArquivo(m[1], pagina, pares);
+    const chave = chaveCitacao(arquivo, pagina);
+    if (!vistas.has(chave)) vistas.set(chave, { arquivo, pagina, numero: vistas.size + 1 });
+  }
+  return [...vistas.values()];
+}
+
 export function trechosDaCitacao(trechos: Trecho[], arquivo: string, pagina: number): Trecho[] {
   return trechos.filter(t => t.arquivo === arquivo && t.pagina === pagina);
 }

@@ -129,3 +129,61 @@ def test_study_explicar_relevante_mantem_nome_real_do_arquivo(client, monkeypatc
     d = client.post(f"/notebooks/{NB}/study", json={"modo": "explicar", "tema": "redes"}).json()
     assert d["fontes"] == ["rede.pdf (pág. 90)", "rede.pdf (pág. 91)"]
     assert "TRECHO DE rede.pdf (pág. 90)" in prompts[0]
+
+
+# ---- regra: teto para o melhor trecho + margem em relação ao melhor ----
+
+def _filtra(distancias, **kw):
+    docs = [f"t{i}" for i in range(len(distancias))]
+    metas = [{"source": "x.pdf", "page": i + 1} for i in range(len(distancias))]
+    return [c["text"] for c in filter_relevant(docs, metas, distancias, **kw)]
+
+
+def test_melhor_trecho_acima_do_teto_recusa_tudo():
+    assert _filtra([1.12, 1.13, 1.2], max_distance=1.10, margin=0.25) == []
+
+
+def test_melhor_trecho_no_teto_aceita_pergunta_em_portugues_contra_fonte_em_ingles():
+    # caso medido: melhor 1.065 (antes recusado com teto 1.0)
+    assert _filtra([1.065, 1.08, 1.141], max_distance=1.10, margin=0.25) == ["t0", "t1"]
+
+
+def test_margem_descarta_cauda_distante_do_melhor():
+    assert _filtra([0.55, 0.60, 0.68, 0.90], max_distance=1.10, margin=0.15) == ["t0", "t1", "t2"]
+
+
+def test_margem_nunca_ultrapassa_o_teto():
+    assert _filtra([0.9, 1.0, 1.2], max_distance=1.0, margin=0.5) == ["t0", "t1"]
+
+
+def test_sem_margem_comporta_como_corte_fixo():
+    assert _filtra([0.2, 0.5, 0.51], max_distance=0.5) == ["t0", "t1"]
+
+
+def test_margem_negativa_vira_zero():
+    assert _filtra([0.3, 0.31], max_distance=1.0, margin=-1) == ["t0"]
+
+
+def test_distancia_none_e_ignorada():
+    assert _filtra([None, 0.4], max_distance=1.0, margin=0.1) == ["t1"]
+    assert _filtra([None, None], max_distance=1.0, margin=0.1) == []
+
+
+def test_margem_via_ambiente_e_padroes(monkeypatch):
+    monkeypatch.delenv("RELEVANCE_MARGIN", raising=False)
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "ollama")
+    assert rag.relevance_margin() == rag.DEFAULT_MARGIN["ollama"]
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "default")
+    assert rag.relevance_margin() == rag.DEFAULT_MARGIN["default"]
+    monkeypatch.setenv("RELEVANCE_MARGIN", "0.4")
+    assert rag.relevance_margin() == 0.4
+    monkeypatch.setenv("RELEVANCE_MARGIN", "lixo")
+    assert rag.relevance_margin() == rag.DEFAULT_MARGIN["default"]
+
+
+def test_search_chunks_aplica_margem(manager, monkeypatch):
+    monkeypatch.setenv("RELEVANCE_MAX_DISTANCE", "1.0")
+    monkeypatch.setenv("RELEVANCE_MARGIN", "0.1")
+    monkeypatch.setattr(manager, "get_collection", lambda _id: FakeCol([0.3, 0.38, 0.6]))
+    out = manager.search_chunks(NB, "pergunta", n_results=3)
+    assert [c["page"] for c in out] == [90, 91]

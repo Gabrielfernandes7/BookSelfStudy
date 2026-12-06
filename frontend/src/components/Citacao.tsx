@@ -1,70 +1,82 @@
-import { useId, useState } from 'react';
-import { FileText, CircleHelp } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
 import type { Trecho } from '../types';
 
 interface Props {
+  /** Número da citação na resposta (1, 2, 3...); o mesmo do rodapé "Fontes" */
+  numero?: number;
   arquivo: string;
   pagina: number;
-  /** Trechos recuperados com esse arquivo e página; vazio = não verificada */
+  /** Partes do arquivo lidas para esta resposta, com esse arquivo e página; vazio = não confirmada */
   trechos: Trecho[];
-  /** false em mensagens antigas, sem trechos guardados: não dá para verificar nem negar */
+  /** false em mensagens antigas, sem o texto guardado: não dá para confirmar nem negar */
   verificavel: boolean;
 }
 
-/** Chip de citação com popover (hover e foco de teclado). Não navega para lugar nenhum. */
-export default function Citacao({ arquivo, pagina, trechos, verificavel }: Props) {
+/**
+ * Citação compacta: só o número no meio do texto, para não interromper a leitura.
+ * Arquivo, página e o texto usado aparecem no popover (hover ou foco de teclado).
+ */
+export default function Citacao({ numero, arquivo, pagina, trechos, verificavel }: Props) {
   const [aberto, setAberto] = useState(false);
+  // Perto do topo da tela o popover abriria por baixo do cabeçalho fixo; nesse caso abre para baixo
+  const [paraBaixo, setParaBaixo] = useState(false);
+  const ref = useRef<HTMLButtonElement>(null);
   const id = useId();
-  const naoVerificada = verificavel && trechos.length === 0;
+  const abrir = () => {
+    setParaBaixo((ref.current?.getBoundingClientRect().top ?? 999) < 320);
+    setAberto(true);
+  };
+  const naoConfirmada = verificavel && trechos.length === 0;
 
-  const estilo = naoVerificada
-    ? 'border-dashed border-slate-500 bg-transparent text-slate-700 dark:border-slate-400 dark:text-slate-300'
-    : 'border-blue-300 bg-blue-50 text-blue-900 dark:border-slate-600 dark:bg-slate-700 dark:text-blue-200';
+  const estilo = naoConfirmada
+    ? 'border border-dashed border-slate-500 bg-transparent text-slate-800 dark:border-slate-400 dark:text-slate-200'
+    : 'bg-blue-100 text-blue-900 hover:bg-blue-200 dark:bg-slate-700 dark:text-blue-100 dark:hover:bg-slate-600';
 
   return (
     <span
       className="relative mx-0.5 inline-block align-baseline"
-      onMouseEnter={() => setAberto(true)}
+      onMouseEnter={abrir}
       onMouseLeave={() => setAberto(false)}
       onBlur={() => setAberto(false)}
       onKeyDown={e => e.key === 'Escape' && setAberto(false)}
     >
       <button
+        ref={ref}
         type="button"
         aria-describedby={id}
-        onFocus={() => setAberto(true)}
-        className={`inline-flex max-w-[16rem] items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-semibold leading-tight ${estilo}`}
+        aria-label={`Fonte ${numero ?? ''}: ${arquivo}, página ${pagina}${naoConfirmada ? ' (não confirmada)' : ''}`}
+        onFocus={abrir}
+        className={`inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-xs font-bold tabular-nums leading-none transition-colors ${estilo}`}
       >
-        {naoVerificada ? <CircleHelp size={12} className="flex-shrink-0" aria-hidden="true" /> : <FileText size={12} className="flex-shrink-0" aria-hidden="true" />}
-        <span className="truncate">{arquivo} · pág. {pagina}</span>
-        {naoVerificada && <span className="sr-only"> (fonte não verificada)</span>}
+        {numero ?? `p. ${pagina}`}
+        {naoConfirmada && <span aria-hidden="true">?</span>}
       </button>
       <span
         id={id}
         role="tooltip"
         hidden={!aberto}
-        className="absolute bottom-full left-0 z-30 block w-80 max-w-[80vw] pb-1.5 text-left"
+        className={`absolute left-0 z-30 block w-80 max-w-[80vw] text-left ${paraBaixo ? 'top-full pt-1.5' : 'bottom-full pb-1.5'}`}
       >
-       <span className="block rounded-lg border border-slate-300 bg-white p-3 text-sm font-normal leading-snug text-slate-900 shadow-lg dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
-        <span className="block break-words text-xs font-semibold text-slate-700 dark:text-slate-300">
-          {arquivo} · pág. {pagina}
+        <span className="block rounded-lg border border-slate-300 bg-white p-3 text-sm font-normal leading-snug text-slate-900 shadow-lg dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+          <span className="block break-words text-xs font-semibold text-slate-700 dark:text-slate-300">
+            {arquivo} · pág. {pagina}
+          </span>
+          {naoConfirmada ? (
+            <span className="mt-1 block text-slate-800 dark:text-slate-200">
+              Não confirmada: esta página não estava entre as partes lidas para esta resposta. Confira no arquivo.
+            </span>
+          ) : !verificavel ? (
+            <span className="mt-1 block text-slate-800 dark:text-slate-200">
+              O texto citado não foi guardado nesta mensagem antiga.
+            </span>
+          ) : (
+            <span className="mt-1 block max-h-56 space-y-2 overflow-y-auto">
+              {trechos.map(t => (
+                <span key={t.id} className="block whitespace-pre-wrap break-words border-l-2 border-blue-600 pl-2 dark:border-blue-400">{t.texto}</span>
+              ))}
+            </span>
+          )}
         </span>
-        {naoVerificada ? (
-          <span className="mt-1 block text-slate-800 dark:text-slate-200">
-            Fonte não verificada: este trecho não foi recuperado para esta resposta, então o modelo pode ter citado algo que não está nas fontes usadas.
-          </span>
-        ) : !verificavel ? (
-          <span className="mt-1 block text-slate-800 dark:text-slate-200">
-            O texto do trecho não foi guardado para esta mensagem antiga.
-          </span>
-        ) : (
-          <span className="mt-1 block max-h-56 space-y-2 overflow-y-auto">
-            {trechos.map(t => (
-              <span key={t.id} className="block whitespace-pre-wrap break-words border-l-2 border-blue-600 pl-2 dark:border-blue-400">{t.texto}</span>
-            ))}
-          </span>
-        )}
-       </span>
       </span>
     </span>
   );
