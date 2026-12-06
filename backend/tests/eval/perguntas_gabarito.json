@@ -1,0 +1,14 @@
+{
+  "_aviso": "RASCUNHO / MODELO. Nenhuma pergunta abaixo foi validada contra documentos reais. Substitua pelos seus PDFs/Markdown (veja README.md) e mude status para 'validado' somente após conferir a página.",
+  "perguntas": [
+    {"id": 1, "status": "rascunho", "pergunta": "Qual é a definição de [conceito central] apresentada no capítulo 1?", "resposta_esperada": "[trecho curto da definição, copiado do documento]", "fonte_esperada": {"arquivo": "SEU_ARQUIVO_1.pdf", "pagina": 0}},
+    {"id": 2, "status": "rascunho", "pergunta": "Quais são as etapas do [processo] descrito no documento?", "resposta_esperada": "[lista curta de etapas, conforme o texto]", "fonte_esperada": {"arquivo": "SEU_ARQUIVO_1.pdf", "pagina": 0}},
+    {"id": 3, "status": "rascunho", "pergunta": "Quem é o autor da teoria de [tema] mencionada no texto?", "resposta_esperada": "[nome citado no documento]", "fonte_esperada": {"arquivo": "SEU_ARQUIVO_1.pdf", "pagina": 0}},
+    {"id": 4, "status": "rascunho", "pergunta": "Qual a diferença entre [A] e [B] segundo o material?", "resposta_esperada": "[trecho que compara A e B]", "fonte_esperada": {"arquivo": "SEU_ARQUIVO_2.md", "pagina": 1}},
+    {"id": 5, "status": "rascunho", "pergunta": "Que fórmula/regra o documento usa para calcular [grandeza]?", "resposta_esperada": "[fórmula ou regra, como escrita no texto]", "fonte_esperada": {"arquivo": "SEU_ARQUIVO_2.md", "pagina": 1}},
+    {"id": 6, "status": "rascunho", "pergunta": "Qual exemplo o texto dá para ilustrar [conceito]?", "resposta_esperada": "[trecho do exemplo]", "fonte_esperada": {"arquivo": "SEU_ARQUIVO_1.pdf", "pagina": 0}},
+    {"id": 7, "status": "rascunho", "pergunta": "Em que ano/data ocorreu [evento] segundo o documento?", "resposta_esperada": "[data citada no texto]", "fonte_esperada": {"arquivo": "SEU_ARQUIVO_3.pdf", "pagina": 0}},
+    {"id": 8, "status": "rascunho", "pergunta": "Quais são as conclusões do autor sobre [tema]?", "resposta_esperada": "[trecho da conclusão]", "fonte_esperada": {"arquivo": "SEU_ARQUIVO_3.pdf", "pagina": 0}},
+    {"id": 9, "status": "rascunho", "tipo": "sem_resposta", "pergunta": "[Pergunta sobre algo que NÃO consta nos documentos]", "resposta_esperada": "O assistente deve dizer que não encontrou a informação nos documentos (teste de alucinação).", "fonte_esperada": {"arquivo": null, "pagina": null}}
+  ]
+}

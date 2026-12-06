@@ -1,1 +1,161 @@
 @import "tailwindcss";
+
+/* O tema escuro é controlado pela classe "dark" no <html> */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+.dark :focus-visible {
+  outline-color: #93c5fd;
+}
+
+::selection {
+  background: #bfdbfe;
+  color: #0f172a;
+}
+.dark ::selection {
+  background: #1d4ed8;
+  color: #f8fafc;
+}
+
+button:not(:disabled),
+select {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+
+/*
+ * Ações secundárias (copiar, salvar, excluir, renomear) só aparecem quando o usuário aponta
+ * para o item ou navega até ele pelo teclado. Em telas de toque (sem hover) ficam sempre visíveis,
+ * porque não há como "passar o mouse". O pai precisa da classe "group".
+ */
+@media (hover: hover) {
+  .revela-no-hover {
+    opacity: 0;
+    transition: opacity 120ms ease-out;
+  }
+  .group:hover .revela-no-hover,
+  .group:focus-within .revela-no-hover,
+  .revela-no-hover.sempre-visivel {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Fórmulas KaTeX longas rolam horizontalmente sem estourar a bolha de chat */
+.katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}
+
+/* Syntax highlighting (GitHub Light / Dark) para rehype-highlight */
+.hljs {
+  color: #24292e;
+}
+.hljs-comment,
+.hljs-quote {
+  color: #57606a;
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-subst {
+  color: #cf222e;
+  font-weight: 600;
+}
+.hljs-number,
+.hljs-literal,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-tag .hljs-attr {
+  color: #0550ae;
+}
+.hljs-string,
+.hljs-doctag {
+  color: #0a3069;
+}
+.hljs-title,
+.hljs-section,
+.hljs-selector-id {
+  color: #8250df;
+  font-weight: 600;
+}
+.hljs-type,
+.hljs-class .hljs-title,
+.hljs-built_in {
+  color: #953800;
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-name,
+.hljs-tag {
+  color: #116329;
+}
+.hljs-addition {
+  color: #116329;
+  background-color: #dafbe1;
+}
+.hljs-deletion {
+  color: #82071e;
+  background-color: #ffebe9;
+}
+
+.dark .hljs {
+  color: #e6edf3;
+}
+.dark .hljs-comment,
+.dark .hljs-quote {
+  color: #8b949e;
+}
+.dark .hljs-keyword,
+.dark .hljs-selector-tag,
+.dark .hljs-subst {
+  color: #ff7b72;
+}
+.dark .hljs-number,
+.dark .hljs-literal,
+.dark .hljs-variable,
+.dark .hljs-template-variable,
+.dark .hljs-tag .hljs-attr {
+  color: #79c0ff;
+}
+.dark .hljs-string,
+.dark .hljs-doctag {
+  color: #a5d6ff;
+}
+.dark .hljs-title,
+.dark .hljs-section,
+.dark .hljs-selector-id {
+  color: #d2a8ff;
+}
+.dark .hljs-type,
+.dark .hljs-class .hljs-title,
+.dark .hljs-built_in {
+  color: #ffa657;
+}
+.dark .hljs-attr,
+.dark .hljs-attribute,
+.dark .hljs-name,
+.dark .hljs-tag {
+  color: #7ee787;
+}
+.dark .hljs-addition {
+  color: #aff5b4;
+  background-color: rgba(46, 160, 67, 0.15);
+}
+.dark .hljs-deletion {
+  color: #ffdcd7;
+  background-color: rgba(248, 81, 73, 0.15);
+}

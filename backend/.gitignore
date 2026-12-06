@@ -12,3 +12,8 @@ __pycache__/
 uploads/
 chroma_db/
 notebooks_metadata.json
+# Dados locais
+chat_history.json
+
+# Configuração local (pode conter chaves)
+.env
