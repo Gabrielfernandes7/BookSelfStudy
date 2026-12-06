@@ -78,7 +78,9 @@ class MetadataManager:
                 break
         self.save_all(notebooks)
 
-    def add_history_message(self, notebook_id: str, role: str, content: str, sources: List[str] = None, model: str = None):
+    def add_history_message(self, notebook_id: str, role: str, content: str, sources: List[str] = None, model: str = None,
+                            trechos: List[Dict] = None, encontrado: Optional[bool] = None,
+                            interrompido: bool = False):
         notebooks = self.load_all()
         for n in notebooks:
             if n["id"] == notebook_id:
@@ -89,6 +91,12 @@ class MetadataManager:
                     "sources": sources or [],
                     "model": model
                 })
+                if role == "assistant":
+                    n["history"][-1]["trechos"] = trechos or []
+                    if encontrado is not None:
+                        n["history"][-1]["encontrado"] = encontrado
+                    if interrompido:
+                        n["history"][-1]["interrompido"] = True
                 # Limit history size to 30 messages
                 n["history"] = n["history"][-30:]
                 break

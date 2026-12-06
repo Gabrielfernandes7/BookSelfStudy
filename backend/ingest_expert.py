@@ -21,7 +21,9 @@ class IngestExpert:
 
     def distill_notebook(self, notebook_id: str):
         """Processa todos os arquivos de um notebook para criar resumos destilados."""
-        upload_dir = os.path.join("backend", "uploads", notebook_id)
+        # Caminho relativo a este arquivo (backend/uploads), independente do diretório de execução
+        backend_dir = os.path.dirname(os.path.abspath(__file__))
+        upload_dir = os.path.join(backend_dir, "uploads", notebook_id)
         if not os.path.exists(upload_dir):
             logger.error(f"Diretório do notebook {notebook_id} não encontrado.")
             return

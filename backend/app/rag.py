@@ -19,6 +19,79 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+# Ordem de preferência para quebrar o texto: parágrafo, linha, frase, palavra, caractere
+SPLIT_SEPARATORS = ["\n\n", "\n", ". ", " ", ""]
+
+NOT_FOUND_MESSAGE = "Não encontrei nas referências deste notebook informações sobre isso."
+
+# Limiar padrão de distância (menor = mais parecido) por provedor de embedding.
+# As escalas são diferentes: medido com texto sintético em português, o MiniLM (padrão do Chroma)
+# dá ~0.6-0.95 para perguntas do tema e >=1.08 fora dele; o embeddinggemma dá ~0.09-0.31 dentro e >=0.33 fora.
+# Calibre com os seus PDFs e ajuste via RELEVANCE_MAX_DISTANCE.
+DEFAULT_MAX_DISTANCE = {"default": 1.0, "ollama": 0.32}
+
+# Modelos que não servem para responder em texto sobre os documentos
+_UNSUITABLE_MODEL_HINTS = ("code", "coder", "starcoder", "embed", "bge-", "nomic")
+
+
+def relevance_max_distance() -> float:
+    """Distância máxima aceita para um trecho ser considerado relevante (RELEVANCE_MAX_DISTANCE)."""
+    raw = os.getenv("RELEVANCE_MAX_DISTANCE")
+    if raw:
+        try:
+            return float(raw)
+        except ValueError:
+            logger.warning(f"RELEVANCE_MAX_DISTANCE inválido: {raw!r}; usando o padrão.")
+    provider = os.getenv("EMBEDDING_PROVIDER", "default").lower()
+    return DEFAULT_MAX_DISTANCE.get(provider, DEFAULT_MAX_DISTANCE["default"])
+
+
+def filter_relevant(docs: List[str], metas: List[Dict], distances: Optional[List[float]],
+                    max_distance: Optional[float] = None, ids: Optional[List[str]] = None) -> List[Dict]:
+    """Mantém só os trechos com distância <= limiar. Sem distâncias (não deveria ocorrer), nada é filtrado."""
+    limite = relevance_max_distance() if max_distance is None else max_distance
+    if distances is None:
+        distances = [0.0] * len(docs)
+    if ids is None:
+        ids = [f"{m['source']}#{i}" for i, m in enumerate(metas)]
+    return [
+        {"id": i, "text": d, "source": m["source"], "page": m.get("page", 1), "distance": dist}
+        for i, d, m, dist in zip(ids, docs, metas, distances)
+        if dist is not None and dist <= limite
+    ]
+
+
+TRECHO_MAX_CHARS = 800
+
+
+def build_trechos(chunks: List[Dict], max_chars: int = TRECHO_MAX_CHARS) -> List[Dict]:
+    """Trechos expostos ao frontend para verificar as citações: {id, arquivo, pagina, texto}."""
+    trechos = []
+    for c in chunks:
+        texto = c["text"]
+        if len(texto) > max_chars:
+            texto = texto[:max_chars].rstrip() + "…"
+        trechos.append({"id": c.get("id", ""), "arquivo": c["source"], "pagina": c["page"], "texto": texto})
+    return trechos
+
+
+def build_where(arquivos: Optional[List[str]]) -> Optional[Dict]:
+    """Filtro do Chroma para restringir a busca aos arquivos escolhidos (None = todos)."""
+    if arquivos is None:
+        return None
+    return {"source": {"$in": list(arquivos)}}
+
+
+def model_warning(model: Optional[str]) -> Optional[str]:
+    """Aviso quando o modelo escolhido é de código/embedding e tende a ignorar as fontes."""
+    nome = (model or "").lower()
+    if any(h in nome for h in _UNSUITABLE_MODEL_HINTS):
+        return (f"O modelo \"{model}\" é voltado a código ou embeddings e costuma ignorar as fontes e "
+                "responder com conhecimento próprio. Para estudar seus documentos, escolha um modelo de texto "
+                "(ex.: gemma3:4b).")
+    return None
+
+
 class RAGManager:
     def __init__(self):
         # Configuração de Persistência (Modo Local vs Modo Servidor)
@@ -29,13 +102,32 @@ class RAGManager:
         
         if host and port:
             logger.info(f"Conectando ao servidor ChromaDB em {host}:{port}")
-            self.client = chromadb.HttpClient(host=host, port=port)
+            self.client = chromadb.HttpClient(host=host, port=int(port))
         else:
             db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "chroma_db")
             logger.info(f"Usando ChromaDB Local em {db_path}")
             self.client = chromadb.PersistentClient(path=db_path)
-        
-        self.embedding_function = embedding_functions.DefaultEmbeddingFunction()
+
+        self.embedding_function = self._build_embedding_function()
+
+    @staticmethod
+    def _build_embedding_function():
+        """
+        Escolhe o modelo de embedding.
+        - EMBEDDING_PROVIDER=default (padrão): all-MiniLM do Chroma (roda local, focado em inglês).
+        - EMBEDDING_PROVIDER=ollama: usa um modelo de embedding no Ollama (ex: EMBEDDING_MODEL=embeddinggemma).
+        ATENÇÃO: cada coleção guarda o modelo com que foi criada. Ao trocar de provedor, reindexe
+        os notebooks (remova os arquivos e envie-os de novo).
+        """
+        provider = os.getenv("EMBEDDING_PROVIDER", "default").lower()
+        if provider == "ollama":
+            model = os.getenv("EMBEDDING_MODEL", "embeddinggemma")
+            logger.info(f"Usando embeddings do Ollama: {model}")
+            return embedding_functions.OllamaEmbeddingFunction(
+                url=os.getenv("OLLAMA_HOST", "http://localhost:11434"),
+                model_name=model,
+            )
+        return embedding_functions.DefaultEmbeddingFunction()
 
     def get_collection(self, notebook_id: str):
         """Get or create a collection for a specific notebook."""
@@ -114,23 +206,51 @@ class RAGManager:
         """
         chunks = []
         for item in pages_content:
-            text = item["text"]
-            page = item["page"]
-            
-            if len(text) <= chunk_size:
-                chunks.append({"text": text, "page": page})
-                continue
-            
-            start = 0
-            while start < len(text):
-                end = start + chunk_size
-                chunk_text = text[start:end]
-                chunks.append({"text": chunk_text, "page": page})
-                start += chunk_size - overlap
-                if end >= len(text):
-                    break
-                    
+            for piece in self._split_recursive(item["text"], chunk_size, overlap, SPLIT_SEPARATORS):
+                if piece.strip():
+                    chunks.append({"text": piece, "page": item["page"]})
         return chunks
+
+    def _split_recursive(self, text: str, chunk_size: int, overlap: int, separators: List[str]) -> List[str]:
+        """Quebra o texto no separador mais "forte" disponível (parágrafo > linha > frase > palavra > caractere)."""
+        if len(text) <= chunk_size:
+            return [text]
+
+        sep = next((s for s in separators if s == "" or s in text), "")
+        rest = separators[separators.index(sep) + 1:] if sep in separators else []
+        pieces = text.split(sep) if sep else list(text)
+
+        result: List[str] = []
+        good: List[str] = []  # pedaços que já cabem no limite, aguardando serem agrupados
+        for piece in pieces:
+            if len(piece) <= chunk_size:
+                good.append(piece)
+                continue
+            if good:
+                result.extend(self._merge_pieces(good, sep, chunk_size, overlap))
+                good = []
+            result.extend(self._split_recursive(piece, chunk_size, overlap, rest))
+        if good:
+            result.extend(self._merge_pieces(good, sep, chunk_size, overlap))
+        return result
+
+    @staticmethod
+    def _merge_pieces(pieces: List[str], sep: str, chunk_size: int, overlap: int) -> List[str]:
+        """Agrupa pedaços até o limite, mantendo no início do próximo chunk os últimos pedaços (overlap)."""
+        def length(parts: List[str]) -> int:
+            return sum(len(p) for p in parts) + len(sep) * max(len(parts) - 1, 0)
+
+        docs: List[str] = []
+        current: List[str] = []
+        for piece in pieces:
+            if current and length(current + [piece]) > chunk_size:
+                docs.append(sep.join(current))
+                while current and (length(current) > overlap or length(current + [piece]) > chunk_size):
+                    current = current[1:]
+            current.append(piece)
+        if current:
+            docs.append(sep.join(current))
+        return docs
 
     def add_to_vector_db(self, notebook_id: str, chunks: List[Dict], doc_id: str):
         if not chunks:
@@ -166,46 +286,88 @@ class RAGManager:
         except Exception as e:
             logger.debug(f"Collection not found for deletion: {e}")
 
-    def query(self, notebook_id: str, question: str, model: str = "llama3.2:1b", n_results: int = 5) -> Dict:
+    def notebook_stats(self, notebook_id: str) -> Dict:
+        """Estatísticas por arquivo (trechos e páginas) com uma única leitura da coleção."""
+        vazio = {"trechos": 0, "arquivos": {}}
         try:
             collection = self.get_collection(notebook_id)
-            
+            metadatas = collection.get(include=["metadatas"]).get("metadatas") or []
+        except Exception as e:
+            logger.error(f"Error reading stats for notebook {notebook_id}: {e}")
+            return vazio
+        arquivos: Dict[str, Dict] = {}
+        for meta in metadatas:
+            info = arquivos.setdefault(meta["source"], {"trechos": 0, "paginas": 0})
+            info["trechos"] += 1
+            info["paginas"] = max(info["paginas"], int(meta.get("page", 1)))
+        return {"trechos": len(metadatas), "arquivos": arquivos}
+
+    def get_all_chunks(self, notebook_id: str, arquivos: Optional[List[str]] = None) -> List[Dict]:
+        """Todos os trechos do notebook (ou dos arquivos escolhidos), ordenados por arquivo e página."""
+        try:
+            where = build_where(arquivos)
+            kwargs = {"where": where} if where else {}
+            data = self.get_collection(notebook_id).get(include=["documents", "metadatas"], **kwargs)
+        except Exception as e:
+            logger.error(f"Error reading chunks for notebook {notebook_id}: {e}")
+            return []
+        docs, metas = data.get("documents") or [], data.get("metadatas") or []
+        ids = data.get("ids") or [f"{m['source']}#{i}" for i, m in enumerate(metas)]
+        chunks = [
+            {"id": i, "text": doc, "source": meta["source"], "page": meta.get("page", 1)}
+            for i, doc, meta in zip(ids, docs, metas)
+        ]
+        return sorted(chunks, key=lambda c: (c["source"], c["page"]))
+
+    def search_chunks(self, notebook_id: str, query: str, n_results: int = 8,
+                      arquivos: Optional[List[str]] = None) -> List[Dict]:
+        """Busca semântica que devolve trechos com fonte e página."""
+        try:
+            collection = self.get_collection(notebook_id)
             count = collection.count()
             if count == 0:
-                return {
-                    "answer": "Este notebook parece não ter documentos indexados no momento. Por favor, faça o upload de uma referência.", 
-                    "sources": []
-                }
+                return []
+            kwargs = {"where": build_where(arquivos)} if arquivos is not None else {}
+            res = collection.query(query_texts=[query], n_results=min(n_results, count), **kwargs)
+            docs, metas = res["documents"][0], res["metadatas"][0]
+            distances = (res.get("distances") or [None])[0]
+            ids = (res.get("ids") or [None])[0]
+        except Exception as e:
+            logger.error(f"Error searching chunks: {e}")
+            return []
+        return filter_relevant(docs, metas, distances, ids=ids)
 
-            # Busca semântica
-            results = collection.query(
-                query_texts=[question],
-                n_results=min(n_results, count)
-            )
-            
-            if not results['documents'] or not results['documents'][0]:
-                return {
-                    "answer": "Não encontrei informações relevantes nos documentos para responder sua pergunta.", 
-                    "sources": []
-                }
+    def retrieve(self, notebook_id: str, question: str, n_results: int = 5,
+                 arquivos: Optional[List[str]] = None) -> Dict:
+        """Busca os trechos relevantes. Devolve {"chunks": [...], "mensagem": texto quando não há o que usar}."""
+        collection = self.get_collection(notebook_id)
+        count = collection.count()
+        if count == 0:
+            return {"chunks": [], "mensagem": "Este notebook parece não ter documentos indexados no momento. Por favor, faça o upload de uma referência."}
 
-            context_parts = []
-            sources_with_pages = []
-            
-            for doc, meta in zip(results['documents'][0], results['metadatas'][0]):
-                source_info = f"{meta['source']} (pág. {meta['page']})"
-                sources_with_pages.append(source_info)
-                context_parts.append(f"--- TRECHO DE {source_info} ---\n{doc}")
-            
-            context = "\n\n".join(context_parts)
-            
-            prompt = f"""Você é um Assistente Jurídico e de Estudos altamente preciso.
+        kwargs = {"where": build_where(arquivos)} if arquivos is not None else {}
+        results = collection.query(query_texts=[question], n_results=min(n_results, count), **kwargs)
+        if not results['documents'] or not results['documents'][0]:
+            return {"chunks": [], "mensagem": NOT_FOUND_MESSAGE}
+
+        relevantes = filter_relevant(
+            results['documents'][0], results['metadatas'][0], (results.get('distances') or [None])[0],
+            ids=(results.get('ids') or [None])[0],
+        )
+        # Nada passou do limiar: não chama o LLM nem mostra fontes
+        return {"chunks": relevantes, "mensagem": None if relevantes else NOT_FOUND_MESSAGE}
+
+    @staticmethod
+    def build_query_prompt(question: str, chunks: List[Dict]) -> str:
+        context_parts = [f"--- TRECHO DE {c['source']} (pág. {c['page']}) ---\n{c['text']}" for c in chunks]
+        context = "\n\n".join(context_parts)
+        return f"""Você é um Assistente de Estudos altamente preciso.
 Sua tarefa é responder à pergunta baseando-se EXCLUSIVAMENTE no contexto fornecido.
 
 REGRAS CRÍTICAS:
-1. Cite sempre o nome do arquivo e a página ao usar uma informação (ex: [Nome do Arquivo, pág. X]).
-2. Se a informação não estiver no contexto, responda honestamente que não sabe.
-3. Não use conhecimento externo. Use apenas o que foi fornecido.
+1. Use apenas o que está no CONTEXTO. Não use conhecimento externo nem escreva código ou exemplos que não estejam nele.
+2. Cite o nome do arquivo e a página ao usar uma informação (ex: [Nome do Arquivo, pág. X]).
+3. Se o contexto não responder à pergunta, responda apenas, em uma frase: "{NOT_FOUND_MESSAGE}" e não cite nenhuma fonte.
 4. Mantenha um tom profissional e direto.
 
 CONTEXTO:
@@ -214,22 +376,47 @@ CONTEXTO:
 PERGUNTA: {question}
 
 RESPOSTA (Em Português):"""
-            
+
+    @staticmethod
+    def unique_sources(chunks: List[Dict]) -> List[str]:
+        fontes: List[str] = []
+        for c in chunks:
+            info = f"{c['source']} (pág. {c['page']})"
+            if info not in fontes:
+                fontes.append(info)
+        return fontes
+
+    @staticmethod
+    def admite_nao_achou(answer: str) -> bool:
+        return "não encontrei nas referências" in answer.lower()
+
+    def query(self, notebook_id: str, question: str, model: str = "gemma3:4b", n_results: int = 5,
+              arquivos: Optional[List[str]] = None) -> Dict:
+        try:
+            achado = self.retrieve(notebook_id, question, n_results, arquivos)
+            relevantes = achado["chunks"]
+            if not relevantes:
+                return {"answer": achado["mensagem"], "sources": [], "trechos": [], "encontrado": False}
+
+            prompt = self.build_query_prompt(question, relevantes)
             response = ollama.generate(
-                model=model, 
+                model=model,
                 prompt=prompt,
-                options={"temperature": 0, "num_ctx": 4096} # Temp 0 para maior fidelidade
+                options={"temperature": 0, "num_ctx": 4096, "num_predict": 1024}  # limita respostas descontroladas
             )
-            
+            answer = response['response']
+            # Se o próprio modelo disse que não achou, não exibimos fontes como se sustentassem a resposta
+            if self.admite_nao_achou(answer):
+                return {"answer": answer, "sources": [], "trechos": [], "encontrado": False}
+
             return {
-                "answer": response['response'],
-                "sources": list(set(sources_with_pages))
+                "answer": answer,
+                "sources": self.unique_sources(relevantes),
+                "trechos": build_trechos(relevantes),
+                "encontrado": True,
             }
         except Exception as e:
             logger.error(f"Error in RAG query: {e}")
-            return {
-                "answer": f"Erro técnico: {str(e)}",
-                "sources": []
-            }
+            return {"answer": f"Erro técnico: {str(e)}", "sources": [], "trechos": [], "encontrado": False, "erro": True}
 
 rag_manager = RAGManager()
